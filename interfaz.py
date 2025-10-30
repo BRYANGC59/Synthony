@@ -42,4 +42,45 @@ class SynthonyGUI:
         self._build_crear_tab()
         self._build_boveda_tab()
 
+    def _build_explorar_tab(self):
+        frame = self.tab_explorar
+        ttk.Label(frame, text="Buscar canciones en Spotify:").pack(pady=8)
+        self.query_var = tk.StringVar()
+        ttk.Entry(frame, textvariable=self.query_var, width=40).pack()
+        ttk.Button(frame, text="Buscar", command=self.on_search).pack(pady=4)
+        self.results_listbox = tk.Listbox(frame, height=15)
+        self.results_listbox.pack(fill="both", expand=True, padx=10, pady=4)
+        ttk.Button(frame, text="Reproducir preview", command=self.on_play_preview).pack()
+
+    def on_search(self):
+        query = self.query_var.get().strip()
+        if not query:
+            messagebox.showinfo("Buscar", "Escribe algo para buscar.")
+            return
+        self.results_listbox.delete(0, tk.END)
+        self.results_listbox.insert(tk.END, "Buscando...")
+
+        def run_search():
+            try:
+                tracks = self.spotify.search_tracks(query)
+                self.results = tracks
+                self.results_listbox.delete(0, tk.END)
+                if not tracks:
+                    self.results_listbox.insert(tk.END, "Sin resultados.")
+                    return
+                for t in tracks:
+                    artist = ", ".join(t["artists"])
+                    label = f"{t['name']} - {artist}"
+                    if t.get("preview_url"):
+                        label += " 🎧"
+                    self.results_listbox.insert(tk.END, label)
+            except Exception as e:
+                self.results_listbox.delete(0, tk.END)
+                self.results_listbox.insert(tk.END, f"Error: {e}")
+
+        threading.Thread(target=run_search, daemon=True).start()
+
+
+
+
 
