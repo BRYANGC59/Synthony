@@ -10,6 +10,10 @@ class IAConnector:
         self.endpoint = "https://api.suno.ai/v1/music/generate"
 
     def generate_song(self, letra, artista):
+        import requests
+        from datetime import datetime
+        from model import CancionGenerada
+
         headers = {
             "Authorization": f"Bearer {self.api_key}",
             "Content-Type": "application/json"
@@ -18,22 +22,25 @@ class IAConnector:
         data = {
             "prompt": letra,
             "style": artista.nombre_artistico,
-            "duration": 60  # segundos
+            "duration": 60
         }
 
-        print("🎵 Enviando solicitud a Suno AI...")
-        response = requests.post(self.endpoint, json=data, headers=headers)
+        try:
+            response = requests.post(self.endpoint, json=data, headers=headers, timeout=30)
+            if response.status_code != 200:
+                # 🔁 Si la API falla, generamos una canción simulada
+                print(f"⚠️ Error {response.status_code}: usando simulación local.")
+                return self._simular_generacion(letra, artista)
+            result = response.json()
+            return CancionGenerada(
+                titulo=result.get("title", "Canción IA"),
+                letra_proporcionada=letra,
+                modelo_voz_utilizado=artista,
+                archivo_audio_url=result.get("audio_url"),
+                fecha_creacion=datetime.now()
+            )
+        except Exception as e:
+            print("❌ Error al contactar con la API:", e)
+            return self._simular_generacion(letra, artista)
 
-        if response.status_code != 200:
-            raise Exception(f"Error en la generación: {response.text}")
-
-        result = response.json()
-        audio_url = result.get("audio_url", None)
-        titulo = result.get("title", "Canción IA")
-
-        return CancionGenerada(
-            titulo=titulo,
-            letra=letra,
-            modelo_voz_utilizado=artista,
-            archivo_audio_url=audio_url
         )
