@@ -1,8 +1,11 @@
 import os
 import threading
-import webbrowser
+import requests
+import pygame
+import ttkbootstrap as ttk
+from ttkbootstrap.constants import *
 import tkinter as tk
-from tkinter import ttk, messagebox, scrolledtext
+from tkinter import scrolledtext, messagebox
 
 from model import Artista, Usuario, MotorIA, Reproductor
 from spotify_connector import SpotifyConnector
@@ -10,10 +13,16 @@ from ia_connector import IAConnector
 
 class SynthonyGUI:
     def __init__(self, root):
-        self.root = root
-        root.title("🎵 Synthony — Tu Spotify con IA")
-        root.geometry("950x650")
 
+        self.root = root
+        self.root.title("🎵 Synthony — AI Music Experience")
+        self.root.geometry("1000x680")
+        self.root.configure(bg="#0a0a0a")
+
+        # Inicializar pygame mixer para reproducción
+        pygame.mixer.init()
+
+        # --- Datos base ---
         self.artistas_catalog = [
             Artista(nombre_artistico="Bad Bunny", es_modelo_de_voz=True),
             Artista(nombre_artistico="Rosalía", es_modelo_de_voz=True),
@@ -23,34 +32,45 @@ class SynthonyGUI:
         self.usuario = Usuario(nombre_usuario="DemoUser", email="demo@synthony.local")
         self.motor_ia = MotorIA(modelos_de_voz=self.artistas_catalog)
         self.reproductor = Reproductor()
-
-
-        self.spotify = SpotifyConnector()  # credenciales ya están dentro del archivo spotify_connector.py
+        self.spotify = SpotifyConnector()
         self.ia_connector = IAConnector(modelos_disponibles=self.artistas_catalog)
 
+        # --- Tema general ---
+        self.style = ttk.Style()
+        self.style.configure("TFrame", background="#0a0a0a")
+        self.style.configure("TLabel", background="#0a0a0a", foreground="#d9b3ff", font=("Segoe UI", 11))
+        self.style.configure("TButton", font=("Segoe UI", 10, "bold"), padding=6)
+        self.style.configure("TNotebook", background="#0a0a0a")
+        self.style.configure("TNotebook.Tab", background="#1a1a1a", foreground="#d9b3ff", padding=10)
+        self.style.map("TNotebook.Tab", background=[("selected", "#5e17eb")])
 
+        # --- Pestañas ---
         self.tab_control = ttk.Notebook(root)
         self.tab_explorar = ttk.Frame(self.tab_control)
         self.tab_crear = ttk.Frame(self.tab_control)
         self.tab_boveda = ttk.Frame(self.tab_control)
-        self.tab_control.add(self.tab_explorar, text="Explorar (Spotify)")
-        self.tab_control.add(self.tab_crear, text="Crear Canción (IA)")
-        self.tab_control.add(self.tab_boveda, text="Mi Bóveda")
-        self.tab_control.pack(expand=1, fill="both")
+        self.tab_control.add(self.tab_explorar, text="🎧 Explorar")
+        self.tab_control.add(self.tab_crear, text="🎶 Crear Canción IA")
+        self.tab_control.add(self.tab_boveda, text="💾 Mi Bóveda")
+        self.tab_control.pack(expand=1, fill="both", padx=10, pady=10)
 
+        # Construcción de pestañas
         self._build_explorar_tab()
         self._build_crear_tab()
         self._build_boveda_tab()
 
+    # --- TAB EXPLORAR ---
     def _build_explorar_tab(self):
         frame = self.tab_explorar
-        ttk.Label(frame, text="Buscar canciones en Spotify:").pack(pady=8)
+        ttk.Label(frame, text="🔎 Buscar canciones en Spotify").pack(pady=10)
         self.query_var = tk.StringVar()
-        ttk.Entry(frame, textvariable=self.query_var, width=40).pack()
-        ttk.Button(frame, text="Buscar", command=self.on_search).pack(pady=4)
-        self.results_listbox = tk.Listbox(frame, height=15)
-        self.results_listbox.pack(fill="both", expand=True, padx=10, pady=4)
-        ttk.Button(frame, text="Reproducir preview", command=self.on_play_preview).pack()
+        ttk.Entry(frame, textvariable=self.query_var, width=50).pack(pady=5)
+        ttk.Button(frame, text="Buscar", bootstyle="primary", command=self.on_search).pack(pady=5)
+        self.results_listbox = tk.Listbox(
+            frame, height=15, bg="#1a1a1a", fg="#d9b3ff", font=("Consolas", 10)
+        )
+        self.results_listbox.pack(fill="both", expand=True, padx=15, pady=10)
+        ttk.Button(frame, text="▶ Reproducir preview", bootstyle="success", command=self.on_play_preview).pack(pady=5)
 
     def on_search(self):
         query = self.query_var.get().strip()
@@ -87,28 +107,35 @@ class SynthonyGUI:
             return
         track = self.results[sel[0]]
         preview = track.get("preview_url")
-        if preview:
-            webbrowser.open(preview)
-        else:
+        if not preview:
             messagebox.showinfo("Preview", "Esta canción no tiene preview disponible.")
+            return
+        try:
+            r = requests.get(preview)
+            with open("preview.mp3", "wb") as f:
+                f.write(r.content)
+            pygame.mixer.music.load("preview.mp3")
+            pygame.mixer.music.play()
+        except Exception as e:
+            messagebox.showerror("Error", f"No se pudo reproducir: {e}")
 
-    # --- Tab Crear canción IA ---
+    # --- TAB CREAR CANCIÓN IA ---
     def _build_crear_tab(self):
         frame = self.tab_crear
-        ttk.Label(frame, text="Escribe la letra o descripción:").pack(anchor="w", padx=10, pady=(10, 0))
-        self.letra_text = scrolledtext.ScrolledText(frame, height=10)
+        ttk.Label(frame, text="🧠 Escribe la letra o descripción:").pack(anchor="w", padx=10, pady=(10, 0))
+        self.letra_text = scrolledtext.ScrolledText(frame, height=10, bg="#1a1a1a", fg="#d9b3ff", insertbackground="white")
         self.letra_text.pack(fill="x", padx=10, pady=4)
 
-        ttk.Label(frame, text="Selecciona la voz o artista modelo:").pack(anchor="w", padx=10)
+        ttk.Label(frame, text="🎤 Selecciona la voz o artista modelo:").pack(anchor="w", padx=10)
         self.artista_var = tk.StringVar()
         artista_names = [a.nombre_artistico for a in self.artistas_catalog]
         self.artista_combo = ttk.Combobox(
-            frame, values=artista_names, state="readonly", textvariable=self.artista_var
+            frame, values=artista_names, state="readonly", textvariable=self.artista_var, bootstyle="dark"
         )
         self.artista_combo.current(0)
         self.artista_combo.pack(anchor="w", padx=10, pady=4)
 
-        ttk.Button(frame, text="🎶 Generar canción IA", command=self.on_generate_song).pack(pady=10)
+        ttk.Button(frame, text="✨ Generar canción IA", bootstyle="info-outline", command=self.on_generate_song).pack(pady=10)
         self.progress_label = ttk.Label(frame, text="")
         self.progress_label.pack()
 
@@ -121,7 +148,7 @@ class SynthonyGUI:
         artista_obj = next(a for a in self.artistas_catalog if a.nombre_artistico == artista_nombre)
 
         def worker():
-            self.progress_label.config(text="Generando canción con IA...")
+            self.progress_label.config(text="⏳ Generando canción con IA...")
             try:
                 cancion = self.ia_connector.generate_song(letra, artista_obj)
                 if cancion:
@@ -135,13 +162,13 @@ class SynthonyGUI:
 
         threading.Thread(target=worker, daemon=True).start()
 
-    # --- Tab Bóveda ---
+    # --- TAB BÓVEDA ---
     def _build_boveda_tab(self):
         frame = self.tab_boveda
-        ttk.Label(frame, text="Mis creaciones guardadas:").pack(anchor="w", padx=10, pady=6)
-        self.boveda_list = tk.Listbox(frame, height=15)
+        ttk.Label(frame, text="💾 Mis creaciones guardadas:").pack(anchor="w", padx=10, pady=6)
+        self.boveda_list = tk.Listbox(frame, height=15, bg="#1a1a1a", fg="#d9b3ff", font=("Consolas", 10))
         self.boveda_list.pack(fill="both", expand=True, padx=10)
-        ttk.Button(frame, text="▶ Reproducir", command=self.on_play_boveda).pack(pady=4)
+        ttk.Button(frame, text="▶ Reproducir", bootstyle="success", command=self.on_play_boveda).pack(pady=4)
         self._refresh_boveda()
 
     def _refresh_boveda(self):
@@ -157,16 +184,19 @@ class SynthonyGUI:
         idx = sel[0]
         creacion = self.usuario.boveda_personal.creaciones[idx]
         if creacion.archivo_audio_url and os.path.exists(creacion.archivo_audio_url):
-            webbrowser.open(creacion.archivo_audio_url)
+            try:
+                pygame.mixer.music.load(creacion.archivo_audio_url)
+                pygame.mixer.music.play()
+            except Exception as e:
+                messagebox.showerror("Error", f"No se pudo reproducir: {e}")
         else:
             messagebox.showinfo("Reproducir", "No hay archivo disponible.")
 
 
 def main():
-    root = tk.Tk()
+    root = ttk.Window(themename="darkly")
     app = SynthonyGUI(root)
     root.mainloop()
 
 if __name__ == "__main__":
     main()
-
