@@ -80,7 +80,93 @@ class SynthonyGUI:
 
         threading.Thread(target=run_search, daemon=True).start()
 
+    def on_play_preview(self):
+        sel = self.results_listbox.curselection()
+        if not sel:
+            messagebox.showinfo("Reproducir", "Selecciona una canción.")
+            return
+        track = self.results[sel[0]]
+        preview = track.get("preview_url")
+        if preview:
+            webbrowser.open(preview)
+        else:
+            messagebox.showinfo("Preview", "Esta canción no tiene preview disponible.")
+
+    # --- Tab Crear canción IA ---
+    def _build_crear_tab(self):
+        frame = self.tab_crear
+        ttk.Label(frame, text="Escribe la letra o descripción:").pack(anchor="w", padx=10, pady=(10, 0))
+        self.letra_text = scrolledtext.ScrolledText(frame, height=10)
+        self.letra_text.pack(fill="x", padx=10, pady=4)
+
+        ttk.Label(frame, text="Selecciona la voz o artista modelo:").pack(anchor="w", padx=10)
+        self.artista_var = tk.StringVar()
+        artista_names = [a.nombre_artistico for a in self.artistas_catalog]
+        self.artista_combo = ttk.Combobox(
+            frame, values=artista_names, state="readonly", textvariable=self.artista_var
+        )
+        self.artista_combo.current(0)
+        self.artista_combo.pack(anchor="w", padx=10, pady=4)
+
+        ttk.Button(frame, text="🎶 Generar canción IA", command=self.on_generate_song).pack(pady=10)
+        self.progress_label = ttk.Label(frame, text="")
+        self.progress_label.pack()
+
+    def on_generate_song(self):
+        letra = self.letra_text.get("1.0", tk.END).strip()
+        if not letra:
+            messagebox.showinfo("Generar", "Escribe una letra primero.")
+            return
+        artista_nombre = self.artista_var.get()
+        artista_obj = next(a for a in self.artistas_catalog if a.nombre_artistico == artista_nombre)
+
+        def worker():
+            self.progress_label.config(text="Generando canción con IA...")
+            try:
+                cancion = self.ia_connector.generate_song(letra, artista_obj)
+                if cancion:
+                    self.usuario.boveda_personal.almacenar_creacion(cancion)
+                    self._refresh_boveda()
+                    messagebox.showinfo("Éxito", f"Canción generada: {cancion.titulo}")
+            except Exception as e:
+                messagebox.showerror("Error", f"Ocurrió un error: {e}")
+            finally:
+                self.progress_label.config(text="")
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    # --- Tab Bóveda ---
+    def _build_boveda_tab(self):
+        frame = self.tab_boveda
+        ttk.Label(frame, text="Mis creaciones guardadas:").pack(anchor="w", padx=10, pady=6)
+        self.boveda_list = tk.Listbox(frame, height=15)
+        self.boveda_list.pack(fill="both", expand=True, padx=10)
+        ttk.Button(frame, text="▶ Reproducir", command=self.on_play_boveda).pack(pady=4)
+        self._refresh_boveda()
+
+    def _refresh_boveda(self):
+        self.boveda_list.delete(0, tk.END)
+        for c in self.usuario.boveda_personal.creaciones:
+            label = f"{c.titulo} — {c.modelo_voz_utilizado.nombre_artistico}"
+            self.boveda_list.insert(tk.END, label)
+
+    def on_play_boveda(self):
+        sel = self.boveda_list.curselection()
+        if not sel:
+            return
+        idx = sel[0]
+        creacion = self.usuario.boveda_personal.creaciones[idx]
+        if creacion.archivo_audio_url and os.path.exists(creacion.archivo_audio_url):
+            webbrowser.open(creacion.archivo_audio_url)
+        else:
+            messagebox.showinfo("Reproducir", "No hay archivo disponible.")
 
 
+def main():
+    root = tk.Tk()
+    app = SynthonyGUI(root)
+    root.mainloop()
 
+    if __name__ == "__main__":
+        main()
 
