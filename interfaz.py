@@ -9,7 +9,7 @@ from spotify_connector import SpotifyConnector
 from ia_connector import IAConnector
 
 class SynthonyGUI:
-    def init__(self, root):
+    def __init__(self, root):
         self.root = root
         root.title("🎵 Synthony — Tu Spotify con IA")
         root.geometry("950x650")
