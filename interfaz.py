@@ -2,6 +2,7 @@ import os
 import threading
 import requests
 import pygame
+import yt_dlp
 import ttkbootstrap as ttk
 from ttkbootstrap.constants import *
 import tkinter as tk
@@ -10,19 +11,17 @@ from tkinter import scrolledtext, messagebox
 from model import Artista, Usuario, MotorIA, Reproductor
 from spotify_connector import SpotifyConnector
 from ia_connector import IAConnector
+from pydub import AudioSegment
 
 class SynthonyGUI:
     def __init__(self, root):
-
         self.root = root
         self.root.title("🎵 Synthony — AI Music Experience")
         self.root.geometry("1000x680")
         self.root.configure(bg="#0a0a0a")
 
-        # Inicializar pygame mixer para reproducción
         pygame.mixer.init()
 
-        # --- Datos base ---
         self.artistas_catalog = [
             Artista(nombre_artistico="Bad Bunny", es_modelo_de_voz=True),
             Artista(nombre_artistico="Rosalía", es_modelo_de_voz=True),
@@ -70,7 +69,9 @@ class SynthonyGUI:
             frame, height=15, bg="#1a1a1a", fg="#d9b3ff", font=("Consolas", 10)
         )
         self.results_listbox.pack(fill="both", expand=True, padx=15, pady=10)
-        ttk.Button(frame, text="▶ Reproducir preview", bootstyle="success", command=self.on_play_preview).pack(pady=5)
+        ttk.Button(frame, text="▶ Reproducir", bootstyle="success", command=self.on_play_preview).pack(pady=5)
+        self.progress_label = ttk.Label(frame, text="")
+        self.progress_label.pack()
 
     def on_search(self):
         query = self.query_var.get().strip()
@@ -93,6 +94,8 @@ class SynthonyGUI:
                     label = f"{t['name']} - {artist}"
                     if t.get("preview_url"):
                         label += " 🎧"
+                    else:
+                        label += " 🎬 (YouTube)"
                     self.results_listbox.insert(tk.END, label)
             except Exception as e:
                 self.results_listbox.delete(0, tk.END)
@@ -101,23 +104,64 @@ class SynthonyGUI:
         threading.Thread(target=run_search, daemon=True).start()
 
     def on_play_preview(self):
+        import yt_dlp
+        from pydub import AudioSegment
+
         sel = self.results_listbox.curselection()
         if not sel:
             messagebox.showinfo("Reproducir", "Selecciona una canción.")
             return
+
         track = self.results[sel[0]]
         preview = track.get("preview_url")
-        if not preview:
-            messagebox.showinfo("Preview", "Esta canción no tiene preview disponible.")
-            return
-        try:
-            r = requests.get(preview)
-            with open("preview.mp3", "wb") as f:
-                f.write(r.content)
-            pygame.mixer.music.load("preview.mp3")
-            pygame.mixer.music.play()
-        except Exception as e:
-            messagebox.showerror("Error", f"No se pudo reproducir: {e}")
+
+        self.progress_label.config(text="🎵 Cargando canción...")
+
+        def play_audio():
+            try:
+                # --- Si tiene preview de Spotify ---
+                if preview:
+                    r = requests.get(preview)
+                    with open("preview.mp3", "wb") as f:
+                        f.write(r.content)
+                    pygame.mixer.music.load("preview.mp3")
+                    pygame.mixer.music.play()
+                    self.progress_label.config(text="🎧 Reproduciendo desde Spotify.")
+                    return
+
+                # --- Si no tiene preview, buscar en YouTube ---
+                song_name = f"{track['name']} {track['artists'][0]}"
+                self.progress_label.config(text="🎬 Buscando en YouTube...")
+
+                ydl_opts = {
+                    "format": "bestaudio/best",
+                    "quiet": True,
+                    "no_warnings": True,
+                    "noplaylist": True,
+                    "default_search": "ytsearch1:",
+                    "outtmpl": "youtube_audio.%(ext)s",
+                }
+
+                with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+                    info = ydl.extract_info(song_name, download=True)
+                    filename = ydl.prepare_filename(info)
+
+                # --- Convertir a MP3 para que pygame pueda reproducirlo ---
+                self.progress_label.config(text="🎧 Convirtiendo audio...")
+                mp3_file = "youtube_audio.mp3"
+                AudioSegment.from_file(filename).export(mp3_file, format="mp3")
+
+                pygame.mixer.music.load(mp3_file)
+                pygame.mixer.music.play()
+                self.progress_label.config(text="🎬 Reproduciendo desde YouTube.")
+
+            except Exception as e:
+                messagebox.showerror("Error", f"No se pudo reproducir: {e}")
+                self.progress_label.config(text="❌ Error al reproducir.")
+            finally:
+                threading.Timer(5.0, lambda: self.progress_label.config(text="")).start()
+
+        threading.Thread(target=play_audio, daemon=True).start()
 
     # --- TAB CREAR CANCIÓN IA ---
     def _build_crear_tab(self):
@@ -136,8 +180,8 @@ class SynthonyGUI:
         self.artista_combo.pack(anchor="w", padx=10, pady=4)
 
         ttk.Button(frame, text="✨ Generar canción IA", bootstyle="info-outline", command=self.on_generate_song).pack(pady=10)
-        self.progress_label = ttk.Label(frame, text="")
-        self.progress_label.pack()
+        self.progress_label_ia = ttk.Label(frame, text="")
+        self.progress_label_ia.pack()
 
     def on_generate_song(self):
         letra = self.letra_text.get("1.0", tk.END).strip()
@@ -148,7 +192,7 @@ class SynthonyGUI:
         artista_obj = next(a for a in self.artistas_catalog if a.nombre_artistico == artista_nombre)
 
         def worker():
-            self.progress_label.config(text="⏳ Generando canción con IA...")
+            self.progress_label_ia.config(text="⏳ Generando canción con IA...")
             try:
                 cancion = self.ia_connector.generate_song(letra, artista_obj)
                 if cancion:
@@ -158,7 +202,7 @@ class SynthonyGUI:
             except Exception as e:
                 messagebox.showerror("Error", f"Ocurrió un error: {e}")
             finally:
-                self.progress_label.config(text="")
+                self.progress_label_ia.config(text="")
 
         threading.Thread(target=worker, daemon=True).start()
 
