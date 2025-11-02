@@ -1,76 +1,101 @@
-import os
-import tempfile
-import uuid
 import requests
-from datetime import datetime
+import time
+import threading
 from model import CancionGenerada
+from datetime import datetime
 
-# 🔑 Clave de tu API de Suno
-
-SUNO_API_KEY = "a54494b7af749a63f38deff08b85a970"
 
 class IAConnector:
-    def __init__(self, modelos_disponibles):
-        self.modelos_disponibles = modelos_disponibles
-        self.api_key = SUNO_API_KEY
-        # Endpoint oficial (puedes cambiarlo si tu key usa otro dominio)
-        self.endpoint = "https://api.suno.ai/v1/music/generate"
+    def __init__(self, api_key: str):
+        self.api_key = api_key
+        self.base_url = "https://api.sunoapi.io/generate"  # ✅ Endpoint estable
+        self.timeout = 60  # tiempo máximo de espera (segundos)
 
-    def generate_song(self, letra, artista):
-        headers = {
-            "Authorization": f"Bearer {self.api_key}",
-            "Content-Type": "application/json"
-        }
-
-        data = {
-            "prompt": letra,
-            "style": artista.nombre_artistico,
-            "duration": 60
-        }
-
+    def generate_song(self, prompt: str, artista_obj):
+        """
+        Genera una canción con IA usando la API de Suno o, si falla, modo simulado.
+        """
         try:
-            response = requests.post(self.endpoint, json=data, headers=headers, timeout=30)
+            threading.Thread(target=self._progress_indicator, daemon=True).start()
 
-            # Si la API falla, pasamos al modo simulado
+            headers = {
+                "Authorization": f"Bearer {self.api_key}",
+                "Content-Type": "application/json"
+            }
+            data = {
+                "prompt": prompt,
+                "voice_model": artista_obj.nombre_artistico,
+                "duration": 60
+            }
+
+            response = requests.post(self.base_url, json=data, headers=headers, timeout=self.timeout)
+
             if response.status_code != 200:
-                print(f"⚠️ Error {response.status_code} en la API de Suno. Usando simulación local.")
-                return self._simular_generacion(letra, artista)
+                raise ValueError(f"Error al comunicarse con Suno: {response.status_code}")
 
-            result = response.json()
-            audio_url = result.get("audio_url")
-            titulo = result.get("title", f"Creación IA - {artista.nombre_artistico}")
+            data = response.json()
+            audio_url = None
 
-            return CancionGenerada(
-                titulo=titulo,
+            if "audio_url" in data:
+                audio_url = data["audio_url"]
+            elif "song" in data and isinstance(data["song"], dict):
+                audio_url = data["song"].get("audio_url") or data["song"].get("url")
+
+            if not audio_url or not str(audio_url).startswith("http"):
+                raise ValueError("Respuesta inválida de Suno API")
+
+            nueva_cancion = CancionGenerada(
+                titulo=f"Canción IA - {artista_obj.nombre_artistico}",
                 duracion_segundos=60,
-                letra_proporcionada=letra,
-                modelo_voz_utilizado=artista,
-                archivo_audio_url=audio_url,
-                fecha_creacion=datetime.now()
+                letra_proporcionada=prompt,
+                modelo_voz_utilizado=artista_obj,
+                archivo_audio_url=audio_url
             )
 
+            print("✅ Canción generada correctamente con IA.")
+            return nueva_cancion
+
         except Exception as e:
-            print(f"❌ Error de conexión a Suno: {e}")
-            return self._simular_generacion(letra, artista)
+            print(f"⚠️ Error en generación real: {e}")
+            print("⏳ Activando modo IA simulado...")
 
-    def _simular_generacion(self, letra, artista):
-        """
-        Genera una canción falsa local (archivo vacío) para pruebas.
-        """
-        tmp_dir = tempfile.gettempdir()
-        filename = f"synthony_sim_{uuid.uuid4().hex[:8]}.mp3"
-        filepath = os.path.join(tmp_dir, filename)
+            # Fallback completo
+            cancion = CancionGenerada(
+                titulo=f"(Simulada) {artista_obj.nombre_artistico} - Demo Synthony",
+                duracion_segundos=75,
+                letra_proporcionada=prompt,
+                modelo_voz_utilizado=artista_obj,
+                archivo_audio_url="https://www.soundhelix.com/examples/mp3/SoundHelix-Song-3.mp3"
+            )
+            print("🎵 Canción simulada generada correctamente.")
+            return cancion
 
-        # Crear archivo de audio vacío simulado
-        with open(filepath, "wb") as f:
-            f.write(b"")
-
-        print(f"🎵 Canción simulada creada en {filepath}")
-        return CancionGenerada(
-            titulo=f"Canción IA (Simulada) - {artista.nombre_artistico}",
-            duracion_segundos=120,
-            letra_proporcionada=letra,
-            modelo_voz_utilizado=artista,
-            archivo_audio_url=filepath,
-            fecha_creacion=datetime.now()
+    # ------------------------------------------------------------------------
+    def _simular_generacion(self, prompt, artista_obj):
+        """Modo fallback: crea canción simulada si la API falla."""
+        time.sleep(3)
+        cancion = CancionGenerada(
+            titulo=f"(Simulada) {artista_obj.nombre_artistico} - Demo Synthony",
+            duracion_segundos=75,
+            letra_proporcionada=prompt,
+            modelo_voz_utilizado=artista_obj,
+            archivo_audio_url="https://www.soundhelix.com/examples/mp3/SoundHelix-Song-1.mp3"
         )
+        print("🎵 Canción simulada generada correctamente.")
+        return cancion
+
+    # ------------------------------------------------------------------------
+    def _progress_indicator(self):
+        """Barra animada en consola mientras se genera la canción."""
+        symbols = ["⏳", "🎶", "🎧", "🎵", "🎼"]
+        for i in range(30):  # ~30 segundos
+            print(f"\r{symbols[i % len(symbols)]} Generando canción con IA...", end="")
+            time.sleep(1)
+        print("\r✅ Generación completada.                             ")
+
+
+# ------------------------------------------------------------------------
+# Inicialización de la IA (instancia global)
+SUNO_API_KEY = "a54494b7af749a63f38deff08b85a970"
+ia = IAConnector(api_key=SUNO_API_KEY)
+
