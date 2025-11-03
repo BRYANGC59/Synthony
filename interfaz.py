@@ -9,19 +9,20 @@ import requests
 import yt_dlp
 import vlc
 from PIL import Image, ImageTk
+from typing import Optional
 import customtkinter as ctk
 from tkinter import messagebox, simpledialog
 
 # Tus modelos y conectores
-from model import Artista, Usuario, MotorIA, Reproductor, CancionGenerada
+from model import Artista, Usuario, MotorIA, Reproductor, CancionGenerada  # <<-- Artista importado
 # 'ia' debe estar instanciado en ia_connector.py como: ia = IAConnector(api_key=...)
 from ia_connector import ia  # instancia ya creada con tu API key
 from spotify_connector import SpotifyConnector
 
 # ---------------- Visual config ----------------
-BG = "#070708"  
-NEON1 = "#8A2BE2"   # morado vibrante
-NEON2 = "#5A1ACB"   # morado oscuro
+BG = "#070708"
+NEON1 = "#8A2BE2"  # morado vibrante
+NEON2 = "#5A1ACB"  # morado oscuro
 TEXT = "#F5E9FF"
 MUTED = "#CFC7FF"
 
@@ -35,6 +36,7 @@ class SynthonyGUI:
         self.root.title("Synthony — Futurist Edition")
         self.root.geometry("1150x740")
         self.root.configure(bg=BG)
+        self.root.withdraw()  # Esconder hasta que el splash se cierre
 
         # Player backend (VLC)
         try:
@@ -47,25 +49,96 @@ class SynthonyGUI:
 
         # Data & connectors
         self.artistas_catalog = [
-            Artista(nombre_artistico="Bad Bunny", es_modelo_de_voz=True),
-            Artista(nombre_artistico="Rosalía", es_modelo_de_voz=True),
-            Artista(nombre_artistico="Shakira", es_modelo_de_voz=True),
-            Artista(nombre_artistico="The Weeknd", es_modelo_de_voz=True),
+            Artista(nombre_artistico="AuraVocal", es_modelo_de_voz=True),
+            Artista(nombre_artistico="TitanBeats", es_modelo_de_voz=True),
+            Artista(nombre_artistico="CypherSynth", es_modelo_de_voz=True),
+            Artista(nombre_artistico="EchoLyric", es_modelo_de_voz=True),
         ]
-        self.usuario = Usuario(nombre_usuario="DemoUser", email="demo@synthony.local")
+
+        # Estado y variables de UI
+        self.usuario_actual: Optional[Usuario] = None
         self.motor_ia = MotorIA(modelos_de_voz=self.artistas_catalog)
         self.reproductor = Reproductor()
         self.spotify = SpotifyConnector()
-        self.ia_connector = ia  # usa la instancia ya creada en ia_connector.py
+        self.ia_connector = ia
+        self.current_duration_ms = 0
+        self.is_playing = False
+        self.play_btn = None
+        self.track_title = None
+        self.track_artist = None
 
-        # --- Loading splash ---
+        # --- Inicia el flujo con Login ---
+        self.root.after(0, lambda: self._show_login_window(self.root))
+
+    def _show_login_window(self, master):
+        """Maneja la ventana de login (usando la estructura anterior)."""
+
+        class LoginWindow(ctk.CTkToplevel):
+            def __init__(self, master, on_success_callback):
+                super().__init__(master)
+                self.title("Inicio de Sesión - Synthony")
+                self.geometry("400x350")
+                self.transient(master)
+                self.grab_set()
+                self.resizable(False, False)
+                self.on_success_callback = on_success_callback
+
+                # Centrar la ventana
+                self.update_idletasks()
+                w = self.winfo_width()
+                h = self.winfo_height()
+                x = (self.winfo_screenwidth() // 2) - (w // 2)
+                y = (self.winfo_screenheight() // 2) - (h // 2)
+                self.geometry(f"+{x}+{y}")
+
+                self._build_login_ui()
+
+            def _build_login_ui(self):
+                frame = ctk.CTkFrame(self, fg_color=BG)
+                frame.pack(fill="both", expand=True, padx=20, pady=20)
+
+                ctk.CTkLabel(frame, text="BIENVENIDO", font=("Montserrat ExtraBold", 24), text_color=NEON1).pack(
+                    pady=(10, 5))
+                ctk.CTkLabel(frame, text="Accede a tu cuenta Futurista", font=("Montserrat Medium", 12),
+                             text_color=MUTED).pack(pady=(0, 20))
+
+                self.username_var = ctk.StringVar(value="usuario")  # Autocompletar para demo
+                self.password_var = ctk.StringVar(value="1234")  # Autocompletar para demo
+
+                ctk.CTkLabel(frame, text="Usuario:", text_color=TEXT, anchor="w").pack(fill="x", pady=(10, 0))
+                ctk.CTkEntry(frame, textvariable=self.username_var, placeholder_text="Nombre de usuario").pack(fill="x",
+                                                                                                               pady=5)
+
+                ctk.CTkLabel(frame, text="Contraseña:", text_color=TEXT, anchor="w").pack(fill="x", pady=(10, 0))
+                ctk.CTkEntry(frame, textvariable=self.password_var, placeholder_text="Contraseña", show="*").pack(
+                    fill="x", pady=5)
+
+                ctk.CTkButton(frame, text="Iniciar Sesión", command=self._handle_login, fg_color=NEON1,
+                              hover_color=NEON2).pack(fill="x", pady=20)
+
+                self.bind('<Return>', lambda event: self._handle_login())
+
+            def _handle_login(self):
+                username = self.username_var.get().strip()
+                password = self.password_var.get().strip()
+
+                if username == "usuario" and password == "1234":
+                    usuario_logueado = Usuario(nombre_usuario=username, email=f"{username}@synthony.com")
+                    self.on_success_callback(usuario_logueado)
+                    self.destroy()
+                else:
+                    messagebox.showerror("Error de Autenticación", "Usuario o contraseña incorrectos.")
+
+        LoginWindow(master, self._on_login_successful)
+
+    def _on_login_successful(self, usuario: Usuario):
+        """Callback ejecutado después del login."""
+        self.usuario_actual = usuario
         self._show_splash_then_build()
 
-    # ---------- SPLASH / BOOT (CORREGIDO) ----------
+    # ---------- SPLASH / BOOT ----------
     def _show_splash_then_build(self):
-        import customtkinter as ctk
-
-        # --- Crear ventana splash ---
+        """Maneja la animación de inicio y llama a _build_main_ui al finalizar."""
         splash = ctk.CTkToplevel()
         splash.title("Synthony — Futurist Edition")
         splash.geometry("600x320")
@@ -73,58 +146,52 @@ class SynthonyGUI:
         splash.overrideredirect(True)
         splash.attributes("-topmost", True)
         splash.lift()
-        splash.attributes("-alpha", 0.0)  # Start transparent
+        splash.attributes("-alpha", 0.0)
 
-        # --- Contenido del splash ---
         frame = ctk.CTkFrame(splash, fg_color="#121217", corner_radius=20)
         frame.pack(expand=True, fill="both", padx=20, pady=20)
 
-        lbl = ctk.CTkLabel(frame, text="Synthony", font=("Montserrat ExtraBold", 38), text_color="#b266ff")
+        lbl = ctk.CTkLabel(frame, text="Synthony", font=("Montserrat ExtraBold", 38), text_color=NEON1)
         lbl.pack(pady=(80, 10))
 
-        subt = ctk.CTkLabel(frame, text="Iniciando motor IA...", font=("Montserrat Medium", 16),
-                            text_color="#a3a3a3")
+        subt = ctk.CTkLabel(frame, text="Iniciando motor IA...", font=("Montserrat Medium", 16), text_color=MUTED)
         subt.pack(pady=(0, 30))
 
         progress = ctk.CTkProgressBar(frame, width=420, height=12, corner_radius=10)
         progress.set(0)
         progress.pack(pady=15)
 
-        # --- Centrar pantalla ---
+        # Centrar la ventana
         splash.update_idletasks()
         w = splash.winfo_width()
         h = splash.winfo_height()
-        x = (splash.winfo_screenwidth() // 2) - (w // 2)
-        y = (splash.winfo_screenheight() // 2) - (h // 2)
+        x = (self.root.winfo_screenwidth() // 2) - (w // 2)
+        y = (self.root.winfo_screenheight() // 2) - (h // 2)
         splash.geometry(f"+{x}+{y}")
+        splash.attributes("-alpha", 1.0)
 
-        splash.attributes("-alpha", 1.0)  # Show window now
+        # Función de animación del hilo
+        def boot_anim():
+            # Progreso
+            for i in range(110):
+                self.root.after(0, lambda p=i / 100: progress.set(p))
+                time.sleep(0.05)
 
-        # ------------------------------------------------------------------------
-        # --- Funciones de animación (solo deben ser llamadas por .after) ---
-        # ------------------------------------------------------------------------
-        def fade_out(alpha):
-            if alpha > 0:
-                splash.attributes("-alpha", alpha / 100)
-                splash.after(30, lambda: fade_out(alpha - 5))
-            else:
-                splash.destroy()
-                self._build_main_ui()  # 👉 Mostrar interfaz principal
+            # Fade out
+            for opacity in range(100, -1, -8):
+                self.root.after(0, lambda o=opacity / 100: splash.attributes("-alpha", o))
+                time.sleep(0.03)
 
-        def update_progress(i=0):
-            if i <= 100:
-                progress.set(i / 100)
-                # Duración total de carga ~5.5s
-                splash.after(10, lambda: update_progress(i + 1))
-            else:
-                # Espera 0.5 seg antes de desaparecer
-                splash.after(500, lambda: fade_out(100))
+            self.root.after(0, splash.destroy)
+            self.root.after(0, self.root.deiconify)
+            self.root.after(0, self._build_main_ui)
 
-        # --- Lanzar la animación de progreso ---
-        update_progress()
+        threading.Thread(target=boot_anim, daemon=True).start()
 
     # ---------- MAIN UI ----------
     def _build_main_ui(self):
+        self.root.title(f"Synthony — Sesión de {self.usuario_actual.nombre_usuario}")
+
         # main frame
         self.main = ctk.CTkFrame(self.root, fg_color=BG)
         self.main.pack(fill="both", expand=True)
@@ -153,12 +220,13 @@ class SynthonyGUI:
         top = ctk.CTkFrame(frame, fg_color="#0b0b0b")
         top.pack(fill="x", padx=14, pady=14)
         self.search_var = ctk.StringVar()
-        ctk.CTkEntry(top, placeholder_text="Buscar canción o artista...", textvariable=self.search_var, width=560).pack(side="left", padx=(8,6))
+        ctk.CTkEntry(top, placeholder_text="Buscar canción o artista...", textvariable=self.search_var, width=560).pack(
+            side="left", padx=(8, 6))
         ctk.CTkButton(top, text="Buscar", fg_color=NEON1, command=self.on_search).pack(side="left")
 
         # results container (scrollable)
         self.results_frame = ctk.CTkScrollableFrame(frame, fg_color="#0a0a0a")
-        self.results_frame.pack(fill="both", expand=True, padx=14, pady=(0,12))
+        self.results_frame.pack(fill="both", expand=True, padx=14, pady=(0, 12))
 
         self.search_results = []
 
@@ -179,6 +247,7 @@ class SynthonyGUI:
             except Exception as e:
                 print("Error Spotify:", e)
                 tracks = []
+
             def ui_update():
                 for w in self.results_frame.winfo_children():
                     w.destroy()
@@ -194,8 +263,16 @@ class SynthonyGUI:
                     row.pack(fill="x", padx=8, pady=6)
                     lbl = ctk.CTkLabel(row, text=f"{title}\n{artist}", anchor="w", text_color=TEXT)
                     lbl.pack(side="left", padx=10, pady=8)
-                    btn = ctk.CTkButton(row, text="▶", width=44, fg_color=NEON2, command=lambda i=idx: self._play_from_search(i))
+
+                    # Añadimos un pequeño indicador si no hay preview, implica búsqueda en YT
+                    indicator = "▶"
+                    if not t.get("preview_url"):
+                        indicator = "▶"
+
+                    btn = ctk.CTkButton(row, text=indicator, width=60, fg_color=NEON2,
+                                        command=lambda i=idx: self._play_from_search(i))
                     btn.pack(side="right", padx=8)
+
             self.root.after(0, ui_update)
 
         threading.Thread(target=worker, daemon=True).start()
@@ -211,6 +288,7 @@ class SynthonyGUI:
             "name": title,
             "artists": tr.get("artists", []),
             "preview_url": tr.get("preview_url"),
+            # NOTA: Spotify API ya no devuelve thumbnails directamente en la búsqueda
             "thumbnail": tr.get("thumbnail") or tr.get("album_image")
         }
         self.play_track(track, title=title, artist=artist)
@@ -218,19 +296,22 @@ class SynthonyGUI:
     # ---------- TAB CREAR CANCIÓN IA ----------
     def _build_crear_tab(self):
         frame = self.tabview.tab("Crear Canción IA")
-        ctk.CTkLabel(frame, text="Escribe la letra o prompt para la IA:", text_color=MUTED).pack(anchor="w", padx=12, pady=(12,4))
+        ctk.CTkLabel(frame, text="Escribe la letra o prompt para la IA:", text_color=MUTED).pack(anchor="w", padx=12,
+                                                                                                 pady=(12, 4))
         self.letra_box = ctk.CTkTextbox(frame, height=160, width=920)
-        self.letra_box.pack(padx=12, pady=(0,8))
+        self.letra_box.pack(padx=12, pady=(0, 8))
         ctk.CTkLabel(frame, text="Selecciona la voz/modelo:", text_color=MUTED).pack(anchor="w", padx=12)
-        self.artist_select = ctk.CTkComboBox(frame, values=[a.nombre_artistico for a in self.artistas_catalog], width=300)
+        self.artist_select = ctk.CTkComboBox(frame, values=[a.nombre_artistico for a in self.artistas_catalog],
+                                             width=300)
         self.artist_select.set(self.artistas_catalog[0].nombre_artistico)
-        self.artist_select.pack(padx=12, pady=(6,8))
+        self.artist_select.pack(padx=12, pady=(6, 8))
         self.ia_progress = ctk.CTkProgressBar(frame, width=700)
         self.ia_progress.set(0)
-        self.ia_progress.pack(padx=12, pady=(6,2))
-        ctk.CTkButton(frame, text="✨ Generar canción IA", fg_color=NEON2, command=self.on_generate_song).pack(padx=12, pady=8)
+        self.ia_progress.pack(padx=12, pady=(6, 2))
+        ctk.CTkButton(frame, text="✨ Generar canción IA", fg_color=NEON2, command=self.on_generate_song).pack(padx=12,
+                                                                                                              pady=8)
         self.ia_status = ctk.CTkLabel(frame, text="", text_color=MUTED)
-        self.ia_status.pack(pady=(4,0))
+        self.ia_status.pack(pady=(4, 0))
 
     def on_generate_song(self):
         prompt = self.letra_box.get("1.0", "end").strip()
@@ -256,11 +337,9 @@ class SynthonyGUI:
                     titulo = simpledialog.askstring("Nombre de la canción", "Escribe el nombre de tu nueva creación:")
                     if not titulo:
                         titulo = cancion.titulo or f"Creación IA - {artist_name}"
-                    # adapt cancion object if necessary
-                    if isinstance(cancion, CancionGenerada):
-                        cancion.titulo = titulo
-                    else:
-                        # create compatible object
+
+                    # Asegurar que sea CancionGenerada
+                    if not isinstance(cancion, CancionGenerada):
                         cancion = CancionGenerada(
                             titulo=titulo,
                             duracion_segundos=getattr(cancion, "duracion_segundos", 60),
@@ -268,9 +347,12 @@ class SynthonyGUI:
                             modelo_voz_utilizado=artist_obj,
                             archivo_audio_url=getattr(cancion, "archivo_audio_url", "")
                         )
+
+                    cancion.titulo = titulo
+
                     # store in bóveda
                     def guardar_cancion():
-                        self.usuario.boveda_personal.almacenar_creacion(cancion)
+                        self.usuario_actual.boveda_personal.almacenar_creacion(cancion)
                         messagebox.showinfo("Generación IA", f"Canción '{titulo}' guardada en tu bóveda.")
                         self._refresh_boveda()
 
@@ -286,12 +368,13 @@ class SynthonyGUI:
         # progress animation while worker runs
         def progress_anim():
             for i in range(100):
-                self.ia_progress.set(i/100)
+                self.ia_progress.set(i / 100)
                 time.sleep(0.05)
                 # stop early if worker done
                 if not worker_thread.is_alive():
                     break
             self.ia_progress.set(1.0)
+
         worker_thread = threading.Thread(target=worker, daemon=True)
         worker_thread.start()
         threading.Thread(target=progress_anim, daemon=True).start()
@@ -306,15 +389,22 @@ class SynthonyGUI:
     def _refresh_boveda(self):
         for w in self.boveda_container.winfo_children():
             w.destroy()
-        for idx, c in enumerate(self.usuario.boveda_personal.creaciones):
+
+        # Usamos self.usuario_actual
+        if not self.usuario_actual or not self.usuario_actual.boveda_personal.creaciones:
+            ctk.CTkLabel(self.boveda_container, text="Tu bóveda está vacía.", text_color=MUTED).pack(pady=20)
+            return
+
+        for idx, c in enumerate(self.usuario_actual.boveda_personal.creaciones):
             row = ctk.CTkFrame(self.boveda_container, fg_color="#121212")
             row.pack(fill="x", padx=8, pady=6)
             txt = f"{c.titulo} — {c.modelo_voz_utilizado.nombre_artistico}"
             ctk.CTkLabel(row, text=txt, text_color=TEXT).pack(side="left", padx=8, pady=8)
-            ctk.CTkButton(row, text="▶", fg_color=NEON1, width=48, command=lambda i=idx: self._play_boveda(i)).pack(side="right", padx=8)
+            ctk.CTkButton(row, text="▶", fg_color=NEON1, width=48, command=lambda i=idx: self._play_boveda(i)).pack(
+                side="right", padx=8)
 
     def _play_boveda(self, idx):
-        c = self.usuario.boveda_personal.creaciones[idx]
+        c = self.usuario_actual.boveda_personal.creaciones[idx]
         track = {
             "name": c.titulo,
             "artists": [c.modelo_voz_utilizado.nombre_artistico],
@@ -335,7 +425,8 @@ class SynthonyGUI:
         self._draw_cover_placeholder()
 
         # textual info
-        self.track_title = ctk.CTkLabel(self.player_bar, text="Nada reproduciéndose", text_color=TEXT, font=("Segoe UI", 14, "bold"))
+        self.track_title = ctk.CTkLabel(self.player_bar, text="Nada reproduciéndose", text_color=TEXT,
+                                        font=("Segoe UI", 14, "bold"))
         self.track_title.place(x=130, y=18)
         self.track_artist = ctk.CTkLabel(self.player_bar, text="", text_color=MUTED)
         self.track_artist.place(x=130, y=48)
@@ -346,7 +437,8 @@ class SynthonyGUI:
         self.progress_bar.place(x=260, y=72)
 
         # play/pause button
-        self.play_btn = ctk.CTkButton(self.player_bar, text="▶", width=54, height=44, fg_color=NEON1, command=self.toggle_play)
+        self.play_btn = ctk.CTkButton(self.player_bar, text="▶", width=54, height=44, fg_color=NEON1,
+                                      command=self.toggle_play)
         self.play_btn.place(x=900, y=26)
 
         # store cover image object handle
@@ -396,50 +488,61 @@ class SynthonyGUI:
 
         # play via VLC stream or direct preview url
         def worker():
+            stream_url = None
             try:
                 preview = track_dict.get("preview_url")
+
                 if preview:
-                    media = self.vlc_instance.media_new(preview)
-                    self.vlc_player.set_media(media)
-                    self.vlc_player.play()
+                    audio_source_url = preview
                 else:
                     # search yt and get stream url
-                    ydl_opts = {"format": "bestaudio/best", "quiet": True, "no_warnings": True, "default_search": "ytsearch1:"}
+                    ydl_opts = {"format": "bestaudio/best", "quiet": True, "no_warnings": True,
+                                "default_search": "ytsearch1:"}
                     with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-                        q = f"{track_dict.get('name','')} {' '.join(track_dict.get('artists',[]))}"
+                        q = f"{track_dict.get('name', '')} {' '.join(track_dict.get('artists', []))}"
                         info = ydl.extract_info(q, download=False)
                         if "entries" in info:
                             info = info["entries"][0]
                         stream_url = info.get("url")
+
+                        if not stream_url:
+                            raise ValueError("No se pudo obtener URL de stream de YouTube.")
+
+                        audio_source_url = stream_url
+
                         # if thumbnail available on info and not set, update
                         if not thumb and info.get("thumbnail"):
-                            threading.Thread(target=lambda: self._set_cover_from_url(info.get("thumbnail")), daemon=True).start()
-                        media = self.vlc_instance.media_new(stream_url)
-                        self.vlc_player.set_media(media)
-                        self.vlc_player.play()
+                            threading.Thread(target=lambda: self._set_cover_from_url(info.get("thumbnail")),
+                                             daemon=True).start()
 
-                        # ... (código anterior)
-                        # allow vlc to populate duration
-                        time.sleep(0.6)
-                        self.current_duration_ms = max(1, self.vlc_player.get_length())
+                # Iniciar la reproducción con la URL obtenida
+                media = self.vlc_instance.media_new(audio_source_url)
+                self.vlc_player.set_media(media)
+                self.vlc_player.play()
 
-                        # 1. CREAR OBJETO ARTISTA DE RELLENO (necesario por la definición de CancionGenerada)
-                        spotify_artist = Artista(nombre_artistico=artist, es_modelo_de_voz=False)  #
+                # allow vlc to populate duration
+                time.sleep(0.6)
+                self.current_duration_ms = max(1, self.vlc_player.get_length())
 
-                        # 2. inform Reproductor model con los atributos obligatorios de CancionGenerada
-                        cur_content = CancionGenerada(
-                            titulo=title,
-                            duracion_segundos=int(self.current_duration_ms / 1000),
-                            letra_proporcionada="Stream de Spotify/YouTube",  # Se añade un valor de relleno
-                            modelo_voz_utilizado=spotify_artist  # 👈 CORRECCIÓN CLAVE
-                        )
+                # 🎯 CORRECCIÓN DEL ERROR NoneType: 'nombre_artistico'
+                artista_reproduciendo = Artista(nombre_artistico=artist, es_modelo_de_voz=False)
 
-                        self.reproductor.reproducir(cur_content)
-            # ... (código siguiente)
+                # inform Reproductor model
+                cur_content = CancionGenerada(
+                    titulo=title,
+                    duracion_segundos=int(self.current_duration_ms / 1000),
+                    letra_proporcionada=f"Stream desde {'YouTube' if stream_url else 'Spotify'}",
+                    # Fuente para el modelo
+                    modelo_voz_utilizado=artista_reproduciendo,  # <<-- OBJETO ARTISTA REQUERIDO
+                    archivo_audio_url=audio_source_url
+                )
+
+                self.reproductor.reproducir(cur_content)
+                self.is_playing = True
+                self.play_btn.configure(text="⏸")
             except Exception as e:
                 print("Playback error:", e)
                 self.root.after(0, lambda err=e: messagebox.showerror("Reproducir", f"No se pudo reproducir: {err}"))
-
 
         threading.Thread(target=worker, daemon=True).start()
 
@@ -478,9 +581,6 @@ class SynthonyGUI:
                 dur = max(1, self.current_duration_ms)
                 frac = min(1.0, max(0.0, pos / dur)) if dur > 0 else 0.0
                 self.progress_var.set(frac)
-                # draw circular small arc (optional)
-                # self._draw_circular_progress(frac)
-            # else: leave progress
         except Exception:
             pass
         self.root.after(400, self._poll_vlc)
