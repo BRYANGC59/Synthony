@@ -19,7 +19,7 @@ from ia_connector import ia  # instancia ya creada con tu API key
 from spotify_connector import SpotifyConnector
 
 # ---------------- Visual config ----------------
-BG = "#070708"
+BG = "#070708"  
 NEON1 = "#8A2BE2"   # morado vibrante
 NEON2 = "#5A1ACB"   # morado oscuro
 TEXT = "#F5E9FF"
@@ -61,10 +61,9 @@ class SynthonyGUI:
         # --- Loading splash ---
         self._show_splash_then_build()
 
-    # ---------- SPLASH / BOOT ----------
+    # ---------- SPLASH / BOOT (CORREGIDO) ----------
     def _show_splash_then_build(self):
         import customtkinter as ctk
-        import time
 
         # --- Crear ventana splash ---
         splash = ctk.CTkToplevel()
@@ -74,6 +73,7 @@ class SynthonyGUI:
         splash.overrideredirect(True)
         splash.attributes("-topmost", True)
         splash.lift()
+        splash.attributes("-alpha", 0.0)  # Start transparent
 
         # --- Contenido del splash ---
         frame = ctk.CTkFrame(splash, fg_color="#121217", corner_radius=20)
@@ -82,7 +82,8 @@ class SynthonyGUI:
         lbl = ctk.CTkLabel(frame, text="Synthony", font=("Montserrat ExtraBold", 38), text_color="#b266ff")
         lbl.pack(pady=(80, 10))
 
-        subt = ctk.CTkLabel(frame, text="Iniciando motor IA...", font=("Montserrat Medium", 16), text_color="#a3a3a3")
+        subt = ctk.CTkLabel(frame, text="Iniciando motor IA...", font=("Montserrat Medium", 16),
+                            text_color="#a3a3a3")
         subt.pack(pady=(0, 30))
 
         progress = ctk.CTkProgressBar(frame, width=420, height=12, corner_radius=10)
@@ -97,24 +98,11 @@ class SynthonyGUI:
         y = (splash.winfo_screenheight() // 2) - (h // 2)
         splash.geometry(f"+{x}+{y}")
 
-        # --- Animación de color y progreso ---
-        colors = ["#7B2FFF", "#A86CFF", "#C09FFF", "#A86CFF"]
-        color_index = 0
+        splash.attributes("-alpha", 1.0)  # Show window now
 
-        def animate():
-            nonlocal color_index
-            lbl.configure(text_color=colors[color_index])
-            color_index = (color_index + 1) % len(colors)
-            splash.after(250, animate)
-
-        def update_progress(i=0):
-            if i <= 100:
-                progress.set(i / 100)
-                splash.after(50, lambda: update_progress(i + 1))
-            else:
-                # Espera 1.5 seg antes de desaparecer
-                splash.after(1500, lambda: fade_out(100))
-
+        # ------------------------------------------------------------------------
+        # --- Funciones de animación (solo deben ser llamadas por .after) ---
+        # ------------------------------------------------------------------------
         def fade_out(alpha):
             if alpha > 0:
                 splash.attributes("-alpha", alpha / 100)
@@ -123,111 +111,17 @@ class SynthonyGUI:
                 splash.destroy()
                 self._build_main_ui()  # 👉 Mostrar interfaz principal
 
-        # --- Lanzar animaciones ---
-        animate()
-        update_progress()
-
-        # -------- Animación de progreso y cierre --------
-        def boot_anim():
-            for i in range(100):
-                if not progress.winfo_exists():
-                    return
+        def update_progress(i=0):
+            if i <= 100:
                 progress.set(i / 100)
-                time.sleep(0.05)
+                # Duración total de carga ~5.5s
+                splash.after(10, lambda: update_progress(i + 1))
+            else:
+                # Espera 0.5 seg antes de desaparecer
+                splash.after(500, lambda: fade_out(100))
 
-            # fade-out animado
-            for opacity in range(100, -1, -5):
-                try:
-                    splash.attributes("-alpha", opacity / 100)
-                    time.sleep(0.03)
-                except:
-                    break
-
-            if splash.winfo_exists():
-                splash.destroy()
-            self._build_main_ui()
-
-        threading.Thread(target=boot_anim, daemon=True).start()
-
-        # Mueve splash al centro de la pantalla
-        splash.update_idletasks()
-        w = splash.winfo_width()
-        h = splash.winfo_height()
-        x = (splash.winfo_screenwidth() // 2) - (w // 2)
-        y = (splash.winfo_screenheight() // 2) - (h // 2)
-        splash.geometry(f"+{x}+{y}")
-
-        # animación de progreso y fade-out (hilo)
-        def boot_anim():
-            # duration ~5.5s
-            for i in range(110):
-                try:
-                    prog.set(i / 100)
-                except Exception:
-                    pass
-                time.sleep(0.05)
-
-            # fade out del splash
-            try:
-                for opacity in range(100, -1, -8):
-                    splash.attributes("-alpha", opacity / 100)
-                    time.sleep(0.03)
-            except Exception:
-                pass
-
-            # destruir splash y permitir que main UI se construya
-            try:
-                splash.destroy()
-            except Exception:
-                pass
-
-        threading.Thread(target=boot_anim, daemon=True).start()
-
-        # 3) Esperar a que el splash se cierre (bloqueante) — garantiza orden correcto
-        try:
-            self.root.wait_window(splash)
-        except Exception:
-            # en caso de que la ventana se destruya antes de llegar aquí
-            pass
-
-        # 4) ahora mostrar la ventana principal y construir UI
-        try:
-            self.root.deiconify()
-            self.root.lift()
-            self.root.focus_force()
-        except Exception:
-            pass
-
-        # construir la UI principal (se asegura que se ejecute después del splash)
-        self._build_main_ui()
-
-        # ✨ Animación de brillo pulsante en el texto
-        def animate_glow():
-            colors = ["#8A2BE2", "#B266FF", "#C599FF", "#B266FF"]
-            idx = 0
-            while True:
-                try:
-                    if not str(lbl) or not lbl.winfo_exists():
-                        break
-                    lbl.configure(text_color=colors[idx])
-                    idx = (idx + 1) % len(colors)
-                    time.sleep(0.28)
-                except Exception:
-                    break
-
-        # 🔹 Animación de carga y fade-out
-        def boot_anim():
-            for i in range(110):
-                prog.set(i / 100)
-                time.sleep(0.05)
-            for opacity in range(100, -1, -5):
-                splash.attributes("-alpha", opacity / 100)
-                time.sleep(0.03)
-            splash.destroy()
-            self._build_main_ui()
-
-        # 🟣 Ejecutar animación
-        threading.Thread(target=boot_anim, daemon=True).start()
+        # --- Lanzar la animación de progreso ---
+        update_progress()
 
     # ---------- MAIN UI ----------
     def _build_main_ui(self):
@@ -524,14 +418,24 @@ class SynthonyGUI:
                         self.vlc_player.set_media(media)
                         self.vlc_player.play()
 
-                # allow vlc to populate duration
-                time.sleep(0.6)
-                self.current_duration_ms = max(1, self.vlc_player.get_length())
-                # inform Reproductor model
-                cur_content = CancionGenerada(titulo=title, duracion_segundos=int(self.current_duration_ms/1000))
-                self.reproductor.reproducir(cur_content)
-                self.is_playing = True
-                self.play_btn.configure(text="⏸")
+                        # ... (código anterior)
+                        # allow vlc to populate duration
+                        time.sleep(0.6)
+                        self.current_duration_ms = max(1, self.vlc_player.get_length())
+
+                        # 1. CREAR OBJETO ARTISTA DE RELLENO (necesario por la definición de CancionGenerada)
+                        spotify_artist = Artista(nombre_artistico=artist, es_modelo_de_voz=False)  #
+
+                        # 2. inform Reproductor model con los atributos obligatorios de CancionGenerada
+                        cur_content = CancionGenerada(
+                            titulo=title,
+                            duracion_segundos=int(self.current_duration_ms / 1000),
+                            letra_proporcionada="Stream de Spotify/YouTube",  # Se añade un valor de relleno
+                            modelo_voz_utilizado=spotify_artist  # 👈 CORRECCIÓN CLAVE
+                        )
+
+                        self.reproductor.reproducir(cur_content)
+            # ... (código siguiente)
             except Exception as e:
                 print("Playback error:", e)
                 self.root.after(0, lambda err=e: messagebox.showerror("Reproducir", f"No se pudo reproducir: {err}"))
